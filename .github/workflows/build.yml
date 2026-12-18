@@ -64,22 +64,39 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
           echo "org.gradle.daemon=false" >> ~/.gradle/gradle.properties
 
+      - name: Show project layout
+        working-directory: src
+        run: |
+          ls
+          echo "--- settings.gradle ---"
+          cat settings.gradle 2>/dev/null || cat settings.gradle.kts 2>/dev/null || true
+          echo "--- gradle wrapper ---"
+          cat gradle/wrapper/gradle-wrapper.properties 2>/dev/null | grep distributionUrl || true
+          echo "--- ndk/cmake/compileSdk lines ---"
+          grep -rnE "ndkVersion|compileSdk|buildToolsVersion|flavorDimensions|productFlavors|cmake" --include=build.gradle . | head -30 || true
+
       - name: Build debug APK
         working-directory: src
         run: |
           chmod +x gradlew
-          ./gradlew -q :TMessagesProj_App:tasks --all > ../tasks.txt 2>/dev/null || ./gradlew -q tasks --all > ../tasks.txt 2>/dev/null || true
+          ./gradlew --no-daemon --console=plain :TMessagesProj_App:tasks --all > ../tasks.txt 2> ../tasks-err.txt || true
+          if ! grep -qE '^assemble' ../tasks.txt; then
+            echo "=== task listing failed, gradle said: ==="
+            tail -n 50 ../tasks-err.txt
+            echo "=== trying the root project ==="
+            ./gradlew --no-daemon --console=plain tasks --all > ../tasks.txt 2> ../tasks-err.txt || true
+            tail -n 30 ../tasks-err.txt
+          fi
           TASK=$(grep -oE '^assemble[A-Za-z0-9_]*Debug' ../tasks.txt | grep -v -i bundle | sort -u | grep -i afat | head -1)
           if [ -z "$TASK" ]; then
             TASK=$(grep -oE '^assemble[A-Za-z0-9_]*Debug' ../tasks.txt | grep -v -i bundle | sort -u | head -1)
           fi
-          echo "Chosen task: $TASK"
           if [ -z "$TASK" ]; then
-            echo "No assemble*Debug task found. Available assemble tasks:"
-            grep -E '^assemble' ../tasks.txt || true
-            exit 1
+            echo "Task list is empty, guessing assembleAfatDebug"
+            TASK=assembleAfatDebug
           fi
-          ./gradlew --stacktrace ":TMessagesProj_App:$TASK" || ./gradlew --stacktrace "$TASK"
+          echo "Chosen task: $TASK"
+          ./gradlew --no-daemon --console=plain --stacktrace ":TMessagesProj_App:$TASK" || ./gradlew --no-daemon --console=plain --stacktrace "$TASK"
 
       - name: Collect APK
         run: |
