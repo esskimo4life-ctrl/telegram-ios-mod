@@ -193,6 +193,35 @@ def patch_app_name(root, name):
     log("NAME: AppName replaced x%d -> %s" % (count, name))
 
 
+def fix_missing_includes(root):
+    """Remove single-line includeBuild(...) entries whose folder does not exist."""
+    removed = []
+    seen = 0
+    pat = re.compile(r"^\s*includeBuild\s*\(?\s*[\"']([^\"']+)[\"']\s*\)?\s*;?\s*$")
+    for p in walk(root):
+        if os.path.basename(p) not in ("settings.gradle", "settings.gradle.kts"):
+            continue
+        base = os.path.dirname(p)
+        lines = rd(p).split("\n")
+        out = []
+        changed = False
+        for ln in lines:
+            m = pat.match(ln)
+            if m:
+                seen += 1
+                target = os.path.normpath(os.path.join(base, m.group(1)))
+                if not os.path.isdir(target):
+                    removed.append("%s -> %s" % (os.path.relpath(p, root), m.group(1)))
+                    changed = True
+                    continue
+            out.append(ln)
+        if changed:
+            wr(p, "\n".join(out))
+    log("INCLUDES: checked %d includeBuild lines, removed %d with missing folder" % (seen, len(removed)))
+    for r in removed:
+        log("INCLUDES: removed " + r)
+
+
 def write_sdk_needs(root, out):
     pkgs = []
     for p in walk(root):
@@ -234,6 +263,7 @@ def main():
     patch_google_services(a.src, a.package)
     patch_app_name(a.src, a.name)
     patch_colors(a.src)
+    fix_missing_includes(a.src)
     write_sdk_needs(a.src, a.sdk_out)
     wr(a.report, "\n".join(REPORT) + "\n")
 
