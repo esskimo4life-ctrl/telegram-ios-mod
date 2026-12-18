@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""iOS-style patch for the Telegram Android source (DrKLO/Telegram).
+
+Every step is soft-fail: if a pattern is not found the step is reported
+and skipped, so the build still runs. The report is written to --report.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+from xml.sax.saxutils import escape
+
+SKIP_DIRS = {".git", "build", ".gradle", "node_modules"}
+REPORT = []
+
+
+def log(msg):
+    print(msg)
+    REPORT.append(msg)
+
+
+def walk(root):
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        for f in files:
+            yield os.path.join(d, f)
+
+
+def find(root, name):
+    return [p for p in walk(root) if os.path.basename(p) == name]
+
+
+def rd(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def wr(p, s):
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(s)
+
+
+# iOS system palette (approximation of the iOS Telegram "Day" look)
+IOS = {
+    "key_windowBackgroundGray": 0xFFF2F2F7,
+    "key_actionBarDefault": 0xFFF9F9F9,
+    "key_actionBarDefaultTitle": 0xFF000000,
+    "key_actionBarDefaultSubtitle": 0xFF8E8E93,
+    "key_actionBarDefaultIcon": 0xFF007AFF,
+    "key_actionBarDefaultSelector": 0x1F000000,
+    "key_actionBarDefaultSearch": 0xFF000000,
+    "key_actionBarDefaultSearchPlaceholder": 0xFF8E8E93,
+    "key_divider": 0xFFC8C7CC,
+    "key_windowBackgroundWhiteBlueText": 0xFF007AFF,
+    "key_windowBackgroundWhiteBlueText2": 0xFF007AFF,
+    "key_windowBackgroundWhiteBlueText4": 0xFF007AFF,
+    "key_windowBackgroundWhiteBlueHeader": 0xFF007AFF,
+    "key_windowBackgroundWhiteBlueIcon": 0xFF007AFF,
+    "key_windowBackgroundWhiteGrayText": 0xFF8E8E93,
+    "key_windowBackgroundWhiteGrayText2": 0xFF8E8E93,
+    "key_windowBackgroundWhiteLinkText": 0xFF007AFF,
+    "key_chats_name": 0xFF000000,
+    "key_chats_message": 0xFF8E8E93,
+    "key_chats_date": 0xFF8E8E93,
+    "key_chats_unreadCounter": 0xFF007AFF,
+    "key_chats_unreadCounterText": 0xFFFFFFFF,
+    "key_chats_unreadCounterMuted": 0xFFB6B6BB,
+    "key_chats_verifiedBackground": 0xFF007AFF,
+    "key_chats_sentCheck": 0xFF007AFF,
+    "key_chats_sentReadCheck": 0xFF007AFF,
+    "key_chat_inBubble": 0xFFFFFFFF,
+    "key_chat_inBubbleSelected": 0xFFE5E5EA,
+    "key_chat_outBubble": 0xFF007AFF,
+    "key_chat_outBubbleSelected": 0xFF0A6EE0,
+    "key_chat_outBubbleGradient1": 0xFF007AFF,
+    "key_chat_outBubbleGradient2": 0xFF007AFF,
+    "key_chat_outBubbleGradient3": 0xFF007AFF,
+    "key_chat_messageTextIn": 0xFF000000,
+    "key_chat_messageTextOut": 0xFFFFFFFF,
+    "key_chat_messageLinkIn": 0xFF007AFF,
+    "key_chat_messageLinkOut": 0xFFFFFFFF,
+    "key_chat_inTimeText": 0xFF8E8E93,
+    "key_chat_outTimeText": 0xCCFFFFFF,
+    "key_chat_outSentCheck": 0xFFFFFFFF,
+    "key_chat_outSentCheckRead": 0xFFFFFFFF,
+    "key_chat_outSentClock": 0xFFFFFFFF,
+    "key_chat_messagePanelBackground": 0xFFF7F7F7,
+    "key_chat_messagePanelText": 0xFF000000,
+    "key_chat_messagePanelHint": 0xFF8E8E93,
+    "key_chat_messagePanelSend": 0xFF007AFF,
+    "key_chat_messagePanelIcons": 0xFF8E8E93,
+    "key_switchTrackBlueChecked": 0xFF34C759,
+    "key_switchTrackChecked": 0xFF34C759,
+    "key_switchTrackBlue": 0xFFE9E9EA,
+    "key_switchTrackBlueThumb": 0xFFFFFFFF,
+    "key_switchTrackBlueThumbChecked": 0xFFFFFFFF,
+}
+
+
+def patch_colors(root):
+    files = find(root, "Theme.java")
+    if not files:
+        log("COLORS: Theme.java not found, skipped")
+        return
+    path = files[0]
+    s = rd(path)
+    ok, miss = [], []
+    for key, val in IOS.items():
+        pat = re.compile(
+            r"(defaultColors\.put\(\s*(?:Theme\.)?" + re.escape(key) + r"\s*,\s*)0x[0-9a-fA-F]+"
+        )
+        s, n = pat.subn(lambda m: m.group(1) + "0x%08X" % val, s)
+        (ok if n else miss).append(key)
+    wr(path, s)
+    log("COLORS: patched %d of %d keys in %s" % (len(ok), len(IOS), os.path.relpath(path, root)))
+    if miss:
+        log("COLORS: not found: " + ", ".join(miss))
+
+
+def patch_buildvars(root, api_id, api_hash):
+    files = find(root, "BuildVars.java")
+    if not files:
+        log("KEYS: BuildVars.java not found, skipped")
+        return
+    s = rd(files[0])
+    s, n1 = re.subn(r"(APP_ID\s*=\s*)\d+", lambda m: m.group(1) + str(api_id), s, count=1)
+    s, n2 = re.subn(r'(APP_HASH\s*=\s*)"[^"]*"', lambda m: m.group(1) + '"' + api_hash + '"', s, count=1)
+    wr(files[0], s)
+    log("KEYS: APP_ID %s, APP_HASH %s" % ("set" if n1 else "NOT FOUND", "set" if n2 else "NOT FOUND"))
+
+
+def patch_gradle(root, package, abis):
+    gradles = [p for p in walk(root) if os.path.basename(p) in ("build.gradle", "build.gradle.kts")]
+    n_pkg = n_suf = n_abi = 0
+    for p in gradles:
+        s = rd(p)
+        o = s
+        s, a = re.subn(r"(applicationId\s*=?\s*)[\"'][^\"']+[\"']", lambda m: m.group(1) + '"' + package + '"', s)
+        s, b = re.subn(r"(applicationIdSuffix\s*=?\s*)[\"'][^\"']*[\"']", lambda m: m.group(1) + '""', s)
+        abi_list = ", ".join('"%s"' % x for x in abis)
+        s, c = re.subn(r"(abiFilters\s*=?\s*)(?:[\"'][^\"']*[\"']\s*,?\s*)+", lambda m: m.group(1) + abi_list, s)
+        if s != o:
+            wr(p, s)
+        n_pkg += a
+        n_suf += b
+        n_abi += c
+    log("GRADLE: applicationId x%d, suffix removed x%d, abiFilters -> %s x%d" % (n_pkg, n_suf, ",".join(abis), n_abi))
+
+
+def patch_google_services(root, package):
+    suffixes = ["", ".beta", ".debug", ".web", ".standalone"]
+    clients = []
+    for i, suf in enumerate(suffixes):
+        clients.append({
+            "client_info": {
+                "mobilesdk_app_id": "1:123456789012:android:%016x" % (0xABCDEF0000 + i),
+                "android_client_info": {"package_name": package + suf},
+            },
+            "oauth_client": [],
+            "api_key": [{"current_key": "AIzaSyDummyKeyForLocalBuildOnly0000000000"}],
+            "services": {"appinvite_service": {"other_platform_oauth_client": []}},
+        })
+    data = {
+        "project_info": {
+            "project_number": "123456789012",
+            "project_id": "ios-mod-dummy",
+            "storage_bucket": "ios-mod-dummy.appspot.com",
+        },
+        "client": clients,
+        "configuration_version": "1",
+    }
+    files = find(root, "google-services.json")
+    if not files:
+        d = os.path.join(root, "TMessagesProj_App")
+        files = [os.path.join(d, "google-services.json")] if os.path.isdir(d) else []
+    for p in files:
+        wr(p, json.dumps(data, indent=2))
+    log("FIREBASE: dummy google-services.json written to %d place(s) (push notifications will not work)" % len(files))
+
+
+def patch_app_name(root, name):
+    count = 0
+    pat = re.compile(r'(<string\s+name="AppName"[^>]*>)[^<]*(</string>)')
+    safe = escape(name).replace("'", "\\'")
+    for p in walk(root):
+        if p.endswith("strings.xml") and "/res/values" in p.replace("\\", "/"):
+            s = rd(p)
+            s2, n = pat.subn(lambda m: m.group(1) + safe + m.group(2), s)
+            if n:
+                wr(p, s2)
+                count += n
+    log("NAME: AppName replaced x%d -> %s" % (count, name))
+
+
+def write_sdk_needs(root, out):
+    pkgs = []
+    for p in walk(root):
+        if os.path.basename(p) in ("build.gradle", "build.gradle.kts"):
+            s = rd(p)
+            m = re.search(r"ndkVersion\s*=?\s*[\"']([\d.]+)[\"']", s)
+            if m:
+                pkgs.append("ndk;" + m.group(1))
+            m = re.search(r"cmake\s*\{[^}]*?version\s*=?\s*[\"']([\d.]+)[\"']", s, re.S)
+            if m:
+                v = m.group(1)
+                pkgs.append({"3.10.2": "cmake;3.10.2.4988404"}.get(v, "cmake;" + v))
+    pkgs = sorted(set(pkgs))
+    wr(out, "\n".join(pkgs) + ("\n" if pkgs else ""))
+    log("SDK: extra packages needed: " + (", ".join(pkgs) if pkgs else "none detected"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src")
+    ap.add_argument("--api-id", required=True)
+    ap.add_argument("--api-hash", required=True)
+    ap.add_argument("--name", default="iOS Gram")
+    ap.add_argument("--package", default="org.iosgram.app")
+    ap.add_argument("--abis", default="arm64-v8a")
+    ap.add_argument("--report", default="patch-report.txt")
+    ap.add_argument("--sdk-out", default="sdk-packages.txt")
+    a = ap.parse_args()
+
+    if not os.path.isdir(a.src):
+        print("source folder not found:", a.src)
+        sys.exit(1)
+    if not re.fullmatch(r"\d+", a.api_id) or not re.fullmatch(r"[0-9a-fA-F]{32}", a.api_hash):
+        print("api_id / api_hash look wrong")
+        sys.exit(1)
+
+    patch_buildvars(a.src, a.api_id, a.api_hash)
+    patch_gradle(a.src, a.package, a.abis.split(","))
+    patch_google_services(a.src, a.package)
+    patch_app_name(a.src, a.name)
+    patch_colors(a.src)
+    write_sdk_needs(a.src, a.sdk_out)
+    wr(a.report, "\n".join(REPORT) + "\n")
+
+
+if __name__ == "__main__":
+    main()

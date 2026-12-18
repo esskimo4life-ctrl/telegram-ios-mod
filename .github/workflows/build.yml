@@ -1,0 +1,95 @@
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: App name
+        default: iOS Gram
+      package:
+        description: Package id
+        default: org.iosgram.app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Get Telegram source
+        run: git clone --depth 1 https://github.com/DrKLO/Telegram.git src
+
+      - name: Apply iOS mod
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          APP_NAME: ${{ inputs.app_name }}
+          APP_PACKAGE: ${{ inputs.package }}
+        run: |
+          python3 mod/patch.py src \
+            --api-id "$API_ID" --api-hash "$API_HASH" \
+            --name "$APP_NAME" --package "$APP_PACKAGE" \
+            --report patch-report.txt --sdk-out sdk-packages.txt
+
+      - name: Upload patch report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-report
+          path: patch-report.txt
+          if-no-files-found: ignore
+
+      - name: Prepare Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          if [ -s sdk-packages.txt ]; then
+            while read -r pkg; do
+              echo "Installing $pkg"
+              "$SDKM" --install "$pkg" || true
+            done < sdk-packages.txt
+          fi
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
+          echo "org.gradle.daemon=false" >> ~/.gradle/gradle.properties
+
+      - name: Build debug APK
+        working-directory: src
+        run: |
+          chmod +x gradlew
+          ./gradlew -q :TMessagesProj_App:tasks --all > ../tasks.txt 2>/dev/null || ./gradlew -q tasks --all > ../tasks.txt 2>/dev/null || true
+          TASK=$(grep -oE '^assemble[A-Za-z0-9_]*Debug' ../tasks.txt | grep -v -i bundle | sort -u | grep -i afat | head -1)
+          if [ -z "$TASK" ]; then
+            TASK=$(grep -oE '^assemble[A-Za-z0-9_]*Debug' ../tasks.txt | grep -v -i bundle | sort -u | head -1)
+          fi
+          echo "Chosen task: $TASK"
+          if [ -z "$TASK" ]; then
+            echo "No assemble*Debug task found. Available assemble tasks:"
+            grep -E '^assemble' ../tasks.txt || true
+            exit 1
+          fi
+          ./gradlew --stacktrace ":TMessagesProj_App:$TASK" || ./gradlew --stacktrace "$TASK"
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find src -path '*build/outputs/apk*' -name '*.apk' -exec cp {} out/ \;
+          ls -la out
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegram-ios-mod-apk
+          path: out/*.apk
+          if-no-files-found: error
