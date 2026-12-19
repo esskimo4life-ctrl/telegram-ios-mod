@@ -1,0 +1,21 @@
+// Forces our applicationId no matter where the project sets it.
+def iosPkg = System.getenv("APP_PACKAGE")
+if (iosPkg) {
+  allprojects {
+    plugins.withId("com.android.application") {
+      try {
+        def comps = extensions.getByName("androidComponents")
+        comps.onVariants(comps.selector().all(), { variant ->
+          try {
+            variant.applicationId.set(iosPkg)
+            println("iosmod: applicationId -> " + iosPkg + " (" + variant.name + ")")
+          } catch (Throwable t) {
+            println("iosmod: cannot set applicationId: " + t)
+          }
+        })
+      } catch (Throwable t) {
+        println("iosmod: init script skipped: " + t)
+      }
+    }
+  }
+}

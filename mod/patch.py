@@ -131,7 +131,12 @@ def patch_buildvars(root, api_id, api_hash):
 
 
 def patch_gradle(root, package, abis):
-    gradles = [p for p in walk(root) if os.path.basename(p) in ("build.gradle", "build.gradle.kts")]
+    gradles = [
+        p for p in walk(root)
+        if p.endswith(".gradle") or p.endswith(".gradle.kts")
+        or (p.endswith(".kt") and "/src/main/" not in p.replace("\\", "/") or
+            p.endswith(".kt") and "build-logic" in p)
+    ]
     n_pkg = n_suf = n_abi = 0
     for p in gradles:
         s = rd(p)
@@ -150,17 +155,23 @@ def patch_gradle(root, package, abis):
 
 def patch_google_services(root, package):
     suffixes = ["", ".beta", ".debug", ".web", ".standalone"]
+    # Our package first, plus the original Telegram ids as a safety net so the
+    # Firebase check never blocks the build, wherever applicationId is set.
+    bases = [package, "org.telegram.messenger"]
     clients = []
-    for i, suf in enumerate(suffixes):
-        clients.append({
-            "client_info": {
-                "mobilesdk_app_id": "1:123456789012:android:%016x" % (0xABCDEF0000 + i),
-                "android_client_info": {"package_name": package + suf},
-            },
-            "oauth_client": [],
-            "api_key": [{"current_key": "AIzaSyDummyKeyForLocalBuildOnly0000000000"}],
-            "services": {"appinvite_service": {"other_platform_oauth_client": []}},
-        })
+    i = 0
+    for base in bases:
+        for suf in suffixes:
+            clients.append({
+                "client_info": {
+                    "mobilesdk_app_id": "1:123456789012:android:%016x" % (0xABCDEF0000 + i),
+                    "android_client_info": {"package_name": base + suf},
+                },
+                "oauth_client": [],
+                "api_key": [{"current_key": "AIzaSyDummyKeyForLocalBuildOnly0000000000"}],
+                "services": {"appinvite_service": {"other_platform_oauth_client": []}},
+            })
+            i += 1
     data = {
         "project_info": {
             "project_number": "123456789012",
@@ -222,6 +233,24 @@ def fix_missing_includes(root):
         log("INCLUDES: removed " + r)
 
 
+def scan_app_id(root):
+    """Diagnostics: where is applicationId defined?"""
+    hits = []
+    for p in walk(root):
+        if not (p.endswith((".gradle", ".kts", ".properties")) or (p.endswith(".kt") and "build" in p.lower())):
+            continue
+        try:
+            lines = rd(p).split("\n")
+        except Exception:
+            continue
+        for n, ln in enumerate(lines, 1):
+            if "applicationId" in ln or ('"org.telegram.messenger' in ln and "namespace" not in ln):
+                hits.append("%s:%d: %s" % (os.path.relpath(p, root), n, ln.strip()[:110]))
+    log("APPID: %d lines mention applicationId / org.telegram.messenger in build files" % len(hits))
+    for h in hits[:25]:
+        log("APPID:   " + h)
+
+
 def write_sdk_needs(root, out):
     pkgs = []
     for p in walk(root):
@@ -264,6 +293,7 @@ def main():
     patch_app_name(a.src, a.name)
     patch_colors(a.src)
     fix_missing_includes(a.src)
+    scan_app_id(a.src)
     write_sdk_needs(a.src, a.sdk_out)
     wr(a.report, "\n".join(REPORT) + "\n")
 

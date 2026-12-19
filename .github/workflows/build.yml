@@ -77,14 +77,17 @@ jobs:
 
       - name: Build debug APK
         working-directory: src
+        env:
+          APP_PACKAGE: ${{ inputs.package }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --console=plain :TMessagesProj_App:tasks --all > ../tasks.txt 2> ../tasks-err.txt || true
+          G="./gradlew --no-daemon --console=plain -I ../mod/init.gradle"
+          $G :TMessagesProj_App:tasks --all > ../tasks.txt 2> ../tasks-err.txt || true
           if ! grep -qE '^assemble' ../tasks.txt; then
             echo "=== task listing failed, gradle said (first lines): ==="
             grep -vE '^\s+at ' ../tasks-err.txt | head -40
             echo "=== trying the root project ==="
-            ./gradlew --no-daemon --console=plain tasks --all > ../tasks.txt 2> ../tasks-err.txt || true
+            $G tasks --all > ../tasks.txt 2> ../tasks-err.txt || true
             grep -vE '^\s+at ' ../tasks-err.txt | head -30
           fi
           TASK=$(grep -oE '^assemble[A-Za-z0-9_]*Debug' ../tasks.txt | grep -v -i bundle | sort -u | grep -i afat | head -1)
@@ -96,13 +99,22 @@ jobs:
             TASK=assembleAfatDebug
           fi
           echo "Chosen task: $TASK"
-          ./gradlew --no-daemon --console=plain --stacktrace ":TMessagesProj_App:$TASK" || ./gradlew --no-daemon --console=plain --stacktrace "$TASK"
+          $G --stacktrace ":TMessagesProj_App:$TASK" || $G --stacktrace "$TASK"
 
       - name: Collect APK
         run: |
           mkdir -p out
           find src -path '*build/outputs/apk*' -name '*.apk' -exec cp {} out/ \;
           ls -la out
+
+      - name: Verify package name
+        if: always()
+        run: |
+          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt2 2>/dev/null | tail -1)
+          for f in out/*.apk; do
+            [ -f "$f" ] || continue
+            echo "PACKAGE: $f -> $($AAPT dump packagename "$f" 2>&1)" | tee -a patch-report.txt
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
