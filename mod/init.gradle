@@ -1,4 +1,60 @@
-// Forces our applicationId no matter where the project sets it.
+// iOS mod init script:
+// 1) avoids HTTP 429 from Maven Central by using Google's mirror of it
+// 2) forces our applicationId wherever the project sets it
+
+def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def isCentral = { String u ->
+  u.startsWith('https://repo.maven.apache.org/maven2') ||
+  u.startsWith('https://repo1.maven.org/maven2') ||
+  u.startsWith('http://repo1.maven.org/maven2')
+}
+
+def redirectRepos = { repos ->
+  try {
+    repos.configureEach { repo ->
+      try {
+        if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository && isCentral(repo.url.toString())) {
+          repo.url = MIRROR
+        }
+      } catch (Throwable t) {
+        println("iosmod: cannot redirect repo: " + t)
+      }
+    }
+  } catch (Throwable t) {
+    println("iosmod: cannot watch repos: " + t)
+  }
+}
+
+try {
+  beforeSettings { settings ->
+    try {
+      // our mirror first for plugins, then redirect any Central url the build adds
+      settings.pluginManagement.repositories.maven { url = MIRROR }
+      redirectRepos(settings.pluginManagement.repositories)
+      redirectRepos(settings.dependencyResolutionManagement.repositories)
+    } catch (Throwable t) {
+      println("iosmod: settings mirror skipped: " + t)
+    }
+  }
+} catch (Throwable t) {
+  println("iosmod: beforeSettings unavailable: " + t)
+}
+
+try {
+  settingsEvaluated { settings ->
+    redirectRepos(settings.pluginManagement.repositories)
+    redirectRepos(settings.dependencyResolutionManagement.repositories)
+  }
+} catch (Throwable t) {
+  println("iosmod: settingsEvaluated unavailable: " + t)
+}
+
+allprojects {
+  redirectRepos(buildscript.repositories)
+  redirectRepos(repositories)
+}
+
 def iosPkg = System.getenv("APP_PACKAGE")
 if (iosPkg) {
   allprojects {
@@ -14,7 +70,7 @@ if (iosPkg) {
           }
         })
       } catch (Throwable t) {
-        println("iosmod: init script skipped: " + t)
+        println("iosmod: applicationId override skipped: " + t)
       }
     }
   }
