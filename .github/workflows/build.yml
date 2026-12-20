@@ -133,7 +133,17 @@ jobs:
               assert abis == {'arm64-v8a'}, f'Unexpected native architectures: {abis}'
               assert any(name.endswith('/libtmessages.49.so') for name in libraries), 'Telegram native library missing'
           PY
-          "$tools/apksigner" verify "$apk"
+          # Record only public signing and install metadata for build-to-build comparisons.
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > out/signature.txt
+          "$tools/aapt2" dump badging "$apk" > out/manifest.txt
+          {
+            printf 'MOD COMMIT: %s\n' "$GITHUB_SHA"
+            printf 'ANDROID SOURCE: %s\n' "$(git -C src rev-parse HEAD)"
+            grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' out/signature.txt
+            grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:)' out/manifest.txt
+            sha256sum "$apk"
+          } | tee -a patch-report.txt
+          grep -q '^launchable-activity:' out/manifest.txt
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
