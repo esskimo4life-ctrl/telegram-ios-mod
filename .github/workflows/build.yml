@@ -1,6 +1,9 @@
 name: build
 
 on:
+  push:
+    branches: [ios-native-ui]
+    paths: ['mod/**', '.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       app_name:
@@ -9,6 +12,9 @@ on:
       package:
         description: Package id
         default: org.iosgram.app
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -40,10 +46,10 @@ jobs:
 
       - name: Apply iOS mod
         env:
-          API_ID: ${{ secrets.API_ID }}
-          API_HASH: ${{ secrets.API_HASH }}
-          APP_NAME: ${{ inputs.app_name }}
-          APP_PACKAGE: ${{ inputs.package }}
+          API_ID: ${{ 'push' == github.event_name && '1' || secrets.API_ID }}
+          API_HASH: ${{ 'push' == github.event_name && '00000000000000000000000000000000' || secrets.API_HASH }}
+          APP_NAME: ${{ inputs.app_name || 'iOS Gram' }}
+          APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
           python3 mod/patch.py src \
             --api-id "$API_ID" --api-hash "$API_HASH" \
@@ -85,10 +91,14 @@ jobs:
       - name: Build debug APK
         working-directory: src
         env:
-          APP_PACKAGE: ${{ inputs.package }}
+          APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
           chmod +x gradlew
           G="./gradlew --no-daemon --console=plain --stacktrace -I ../mod/init.gradle"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            $G :TMessagesProj_App:compileAfatDebugJavaWithJavac
+            exit 0
+          fi
           TASK=assembleAfatDebug
           DONE=0
           for i in 1 2 3 4; do
@@ -104,6 +114,7 @@ jobs:
           fi
 
       - name: Collect APK
+        if: github.event_name == 'workflow_dispatch'
         run: |
           mkdir -p out
           find src -path '*build/outputs/apk*' -name '*.apk' -exec cp {} out/ \;
@@ -119,6 +130,7 @@ jobs:
           done
 
       - name: Upload APK
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: telegram-ios-mod-apk
