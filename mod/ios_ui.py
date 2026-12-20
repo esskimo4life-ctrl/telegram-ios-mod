@@ -18,9 +18,21 @@ ICONS = {
 }
 
 
+INPUT = {
+    "ios_attach": ("IconAttachment.imageset/ModernConversationAttach", "51a27756da33aaed09a5955026b4cc4af4647d975d453ebcba8385890a152725"),
+    "ios_mic": ("IconMicrophone.imageset/ModernConversationMicButton", "1dfb9333df04c8070225a12d0b1e4b769ed0f00da74ad733050875f7c6123f8c"),
+    "ios_video": ("IconVideo.imageset/RecordVideoIcon", "f493e336a477b4c7c4a35f219645e939ced0a18c2c7bd09ba8dcba022ac37f3b"),
+}
+
+
 def icon(name):
-    url = (f"https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/{REV}/"
-           f"submodules/TelegramUI/Resources/Animations/Tab{name}.json")
+    url = f"https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/{REV}/submodules/TelegramUI/"
+    if name in INPUT:
+        path, digest = INPUT[name]
+        url += f"Images.xcassets/Chat/Input/Text/{path}@3x.png"
+    else:
+        digest = ICONS[name]
+        url += f"Resources/Animations/Tab{name}.json"
     for attempt in range(3):
         try:
             with urlopen(url, timeout=25) as response:
@@ -30,7 +42,7 @@ def icon(name):
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
-    if sha256(data).hexdigest() != ICONS[name] or not json.loads(data)["layers"]:
+    if sha256(data).hexdigest() != digest or (name in ICONS and not json.loads(data)["layers"]):
         raise ValueError(f"Unexpected iOS asset: {name}")
     return data
 
@@ -77,6 +89,34 @@ def day_theme(source, palette, log):
 
 # Exact replacements are intentional. Fail before writing when upstream moves.
 EDITS = {
+    "ui/Cells/TextSettingsCell": [
+        ("textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"),
+        ("valueTextView.setTextSize(AndroidUtilities.dp(16));", "valueTextView.setTextSize(AndroidUtilities.dp(17));"),
+    ],
+    "ui/Cells/TextCheckCell": [
+        ("textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"),
+    ],
+    "ui/Components/ChatAvatarContainer": [
+        ("titleTextView.setTextSize(18);", "titleTextView.setTextSize(17);"),
+        ("animatedSubtitleTextView.setTextSize(dp(14));", "animatedSubtitleTextView.setTextSize(dp(13));"),
+        ("subtitleTextView.setTextSize(14);", "subtitleTextView.setTextSize(13);"),
+        ("titleTextView.setTextSizePx(dp(17.5f));", "titleTextView.setTextSizePx(dp(17));"),
+        ("subtitleTextView.setTextSizePx(dp(13.5f));", "subtitleTextView.setTextSizePx(dp(13));"),
+        ("titleTextLargerCopyView.setTextSizePx(dp(glassMode ? 17.5f : 18));", "titleTextLargerCopyView.setTextSizePx(dp(17));"),
+        ("subtitleTextLargerCopyView.setTextSizePx(dp(glassMode ? 13.5f : 14));", "subtitleTextLargerCopyView.setTextSizePx(dp(13));"),
+    ],
+    "ui/ActionBar/ActionBarMenuItem": [
+        ("searchField.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);", "searchField.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"),
+    ],
+    "ui/Components/FragmentSearchField": [
+        ("editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);", "editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"),
+        ("changeBounds.setDuration(150);", "changeBounds.setDuration(250);"),
+        ("}.setDuration(150)).addTransition(changeBounds);", "}.setDuration(250)).addTransition(changeBounds);"),
+    ],
+    "ui/ActionBar/BottomSheet": [
+        ("currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 180);",
+         "currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 260);"),
+    ],
     "ui/ActionBar/ActionBarLayout": [
         ("float duration = preview && open ? 190.0f : 150.0f;",
          "float duration = preview ? (open ? 190f : 150f) : (open ? 360f : 310f);"),
@@ -163,6 +203,9 @@ EDITS = {
         for name in ("name", "nameEncrypted")
     ],
     "ui/Components/ChatActivityEnterView": [
+        ("attachButton.setImageResource(R.drawable.msg_input_attach2);", "attachButton.setImageResource(R.drawable.ios_attach);"),
+        ("micDrawable = getResources().getDrawable(R.drawable.input_mic).mutate();", "micDrawable = getResources().getDrawable(R.drawable.ios_mic).mutate();"),
+        ("vidDrawable = getResources().getDrawable(R.drawable.input_video).mutate();", "vidDrawable = getResources().getDrawable(R.drawable.ios_video).mutate();"),
         ("messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);",
          "messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"),
     ],
@@ -187,6 +230,12 @@ def apply(root, palette, log):
             source = source.replace(old, new)
         changes[path] = source
     icons = {name: icon(name) for name in ICONS}
+    images = {name: icon(name) for name in INPUT}
+    drawable = main / "res/drawable-xxhdpi"
+    drawable.mkdir(exist_ok=True)
+    for name, data in images.items():
+        (drawable / (name + ".png")).write_bytes(data)
+        log(f"Telegram-iOS {REV}: {name}.png")
     for path, source in changes.items():
         path.write_text(source)
         log(f"UI: {path.name}")
