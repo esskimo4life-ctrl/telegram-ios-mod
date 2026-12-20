@@ -16,8 +16,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Free disk space
         run: |
@@ -31,7 +35,10 @@ jobs:
 
       - name: Get Telegram source
         run: |
-          git clone --depth 1 https://github.com/DrKLO/Telegram.git src
+          git init src
+          git -C src remote add origin https://github.com/TelegramMessenger/Telegram-Android.git
+          git -C src fetch --depth=1 origin 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
+          git -C src checkout --detach FETCH_HEAD
           cd src
           git rev-parse HEAD
           if [ -f .gitmodules ]; then
@@ -45,10 +52,21 @@ jobs:
           APP_NAME: ${{ inputs.app_name || 'iOS Gram' }}
           APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
+          python3 -m py_compile mod/patch.py
           python3 mod/patch.py src \
             --api-id "$API_ID" --api-hash "$API_HASH" \
             --name "$APP_NAME" --package "$APP_PACKAGE" \
             --report patch-report.txt --sdk-out sdk-packages.txt
+          # The library has its own CMake tasks; app flavor filters alone do not constrain them.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('src/TMessagesProj/build.gradle')
+          source = path.read_text()
+          anchor = '    defaultConfig {\n        minSdk 23\n'
+          if source.count(anchor) != 1:
+              raise SystemExit('Cannot locate Telegram library defaultConfig for ARM64 build')
+          path.write_text(source.replace(anchor, anchor + '        ndk { abiFilters "arm64-v8a" }\n', 1))
+          PY
 
       - name: Diagnostics
         run: |
@@ -88,35 +106,34 @@ jobs:
           APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
           chmod +x gradlew
-          G="./gradlew --no-daemon --console=plain --stacktrace -I ../mod/init.gradle"
-          TASK=assembleAfatDebug
-          DONE=0
-          for i in 1 2 3 4; do
-            echo "=== build attempt $i ==="
-            if $G ":TMessagesProj_App:$TASK"; then DONE=1; break; fi
-            echo "=== attempt $i failed, waiting 120s (Maven servers may be rate limiting) ==="
-            sleep 120
-          done
-          if [ "$DONE" != 1 ]; then
-            echo "=== all attempts failed, listing real task names ==="
-            $G -q :TMessagesProj_App:tasks --all 2>/dev/null | grep -E '^assemble' | head -20 || true
-            exit 1
-          fi
+          ./gradlew --no-daemon --console=plain --stacktrace -I ../mod/init.gradle :TMessagesProj_App:assembleAfatDebug
 
-      - name: Collect APK
+      - name: Collect and verify APK
+        env:
+          APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
           mkdir -p out
-          find src -path '*build/outputs/apk*' -name '*.apk' -exec cp {} out/ \;
-          ls -la out
-
-      - name: Verify package name
-        if: always()
-        run: |
-          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt2 2>/dev/null | tail -1)
-          for f in out/*.apk; do
-            [ -f "$f" ] || continue
-            echo "PACKAGE: $f -> $($AAPT dump packagename "$f" 2>&1)" | tee -a patch-report.txt
-          done
+          mapfile -d '' apks < <(find src/TMessagesProj_App/build/outputs/apk/afat/debug -type f -name '*.apk' -print0)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "Expected one afat debug APK, found ${#apks[@]}"
+            exit 1
+          fi
+          apk=out/iOS-Gram-arm64-debug.apk
+          cp "${apks[0]}" "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          actual=$("$tools/aapt2" dump packagename "$apk")
+          printf 'PACKAGE: %s\n' "$actual" | tee -a patch-report.txt
+          test "$actual" = "$APP_PACKAGE"
+          python3 - "$apk" <<'PY'
+          import sys
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1]) as apk:
+              libraries = [name for name in apk.namelist() if name.startswith('lib/') and name.endswith('.so')]
+              abis = {name.split('/')[1] for name in libraries}
+              assert abis == {'arm64-v8a'}, f'Unexpected native architectures: {abis}'
+              assert any(name.endswith('/libtmessages.49.so') for name in libraries), 'Telegram native library missing'
+          PY
+          "$tools/apksigner" verify "$apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
