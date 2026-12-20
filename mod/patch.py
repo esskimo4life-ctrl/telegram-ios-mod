@@ -108,12 +108,14 @@ def patch_buildvars(root, api_id, api_hash):
 
 
 def patch_gradle(root, package, abis):
-    gradles = [
-        p for p in walk(root)
-        if p.endswith(".gradle") or p.endswith(".gradle.kts")
-        or (p.endswith(".kt") and "/src/main/" not in p.replace("\\", "/") or
-            p.endswith(".kt") and "build-logic" in p)
-    ]
+    # Only touch the app modules, never the included Media3 build.
+    props = os.path.join(root, "gradle.properties")
+    data, count = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=" + package, rd(props))
+    if count != 1:
+        raise ValueError("APP_PACKAGE not found in Telegram gradle.properties")
+    wr(props, data)
+    gradles = [os.path.join(root, name, "build.gradle") for name in os.listdir(root)
+               if name.startswith("TMessagesProj_App") and os.path.isfile(os.path.join(root, name, "build.gradle"))]
     n_pkg = n_suf = n_abi = 0
     for p in gradles:
         s = rd(p)
@@ -121,7 +123,7 @@ def patch_gradle(root, package, abis):
         s, a = re.subn(r"(applicationId\s*=?\s*)[\"'][^\"']+[\"']", lambda m: m.group(1) + '"' + package + '"', s)
         s, b = re.subn(r"(applicationIdSuffix\s*=?\s*)[\"'][^\"']*[\"']", lambda m: m.group(1) + '""', s)
         abi_list = ", ".join('"%s"' % x for x in abis)
-        s, c = re.subn(r"(abiFilters\s*=?\s*)(?:[\"'][^\"']*[\"']\s*,?\s*)+", lambda m: m.group(1) + abi_list, s)
+        s, c = re.subn(r"(abiFilters\s*=?\s*)(?:[\"'][^\"']*[\"'](?:[ \t]*,[ \t]*)?)+", lambda m: m.group(1) + abi_list, s)
         if s != o:
             wr(p, s)
         n_pkg += a
@@ -181,35 +183,6 @@ def patch_app_name(root, name):
     log("NAME: AppName replaced x%d -> %s" % (count, name))
 
 
-def fix_missing_includes(root):
-    """Remove single-line includeBuild(...) entries whose folder does not exist."""
-    removed = []
-    seen = 0
-    pat = re.compile(r"^\s*includeBuild\s*\(?\s*[\"']([^\"']+)[\"']\s*\)?\s*;?\s*$")
-    for p in walk(root):
-        if os.path.basename(p) not in ("settings.gradle", "settings.gradle.kts"):
-            continue
-        base = os.path.dirname(p)
-        lines = rd(p).split("\n")
-        out = []
-        changed = False
-        for ln in lines:
-            m = pat.match(ln)
-            if m:
-                seen += 1
-                target = os.path.normpath(os.path.join(base, m.group(1)))
-                if not os.path.isdir(target):
-                    removed.append("%s -> %s" % (os.path.relpath(p, root), m.group(1)))
-                    changed = True
-                    continue
-            out.append(ln)
-        if changed:
-            wr(p, "\n".join(out))
-    log("INCLUDES: checked %d includeBuild lines, removed %d with missing folder" % (seen, len(removed)))
-    for r in removed:
-        log("INCLUDES: removed " + r)
-
-
 def scan_app_id(root):
     """Diagnostics: where is applicationId defined?"""
     hits = []
@@ -264,6 +237,11 @@ def main():
         print("api_id / api_hash look wrong")
         sys.exit(1)
 
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+", a.package):
+        ap.error("Invalid Android package")
+    for module in ("media/build-logic-settings", "jlatexmath/jlatexmath"):
+        if not os.path.isdir(os.path.join(a.src, "TMessagesProj_Modules", module)):
+            ap.error("Missing " + module + ". Run git submodule update --init --recursive in Telegram")
     patch_buildvars(a.src, a.api_id, a.api_hash)
     patch_gradle(a.src, a.package, a.abis.split(","))
     patch_google_services(a.src, a.package)
@@ -274,7 +252,6 @@ def main():
         log(f"UI patch failed: {error}")
         wr(a.report, "\n".join(REPORT) + "\n")
         raise
-    fix_missing_includes(a.src)
     scan_app_id(a.src)
     write_sdk_needs(a.src, a.sdk_out)
     wr(a.report, "\n".join(REPORT) + "\n")
