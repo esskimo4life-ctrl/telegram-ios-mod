@@ -29,7 +29,9 @@ def redirectRepos = { repos ->
 try {
   beforeSettings { settings ->
     try {
-      // our mirror first for plugins, then redirect any Central url the build adds
+      // Declaring a repository disables the implicit Gradle Plugin Portal. Keep it for kotlin-dsl.
+      settings.pluginManagement.repositories.gradlePluginPortal()
+      settings.pluginManagement.repositories.google()
       settings.pluginManagement.repositories.maven { url = MIRROR }
       redirectRepos(settings.pluginManagement.repositories)
       redirectRepos(settings.dependencyResolutionManagement.repositories)
@@ -75,3 +77,4 @@ if (iosPkg) {
     }
   }
 }
+
