@@ -31,6 +31,7 @@ try {
     try {
       // our mirror first for plugins, then redirect any Central url the build adds
       settings.pluginManagement.repositories.maven { url = MIRROR }
+      settings.pluginManagement.repositories.gradlePluginPortal()
       redirectRepos(settings.pluginManagement.repositories)
       redirectRepos(settings.dependencyResolutionManagement.repositories)
     } catch (Throwable t) {
