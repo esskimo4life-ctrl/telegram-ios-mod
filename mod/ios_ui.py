@@ -25,9 +25,46 @@ INPUT = {
 }
 
 
+# Resource names in the Android client, then upstream iOS Lottie names and digests.
+MOTION = {
+    "chats_archive": ("anim_archive", "0abb0fa7a008348155871c27caa7f5fe575d7bed4cb8d4b1c1800340dc6b15e8"),
+    "chats_unarchive": ("anim_unarchive", "af2d895b0a3969b55b587209434eda1c273e09d7f346b9167992cb3a1dcf1ed0"),
+    "ios_mic_to_video": ("anim_micToVideo", "814ad6ac087f7e40eb083759436805fad9a1f01b378e01ecaffaf9f0efd7fce8"),
+    "ios_video_to_mic": ("anim_videoToMic", "58301ee95b5fe09985b7d11ad71d699e8718d47daf87836584d5296015052e42"),
+    "keyboard_to_smile": ("input_anim_keyToSmile", "41a629871ba074a4462e01807868a407d3ddc4ba99a10c15d646487ce244725f"),
+    "keyboard_to_sticker": ("input_anim_keyToSticker", "e4fbea8a1292f5e510f7d2b4e24bbe5132935b225c2301bd33bb5cd647500bdd"),
+    "msg_emoji_activities": ("emojicat_activity", "6d96c601ed2057d9d78b8c38f0b0e253c13ebfed2dfb93d11dda6289666bf87f"),
+    "msg_emoji_cat": ("emojicat_animals", "8496a04cfc8669cbe75910ce6148c56cfb8f431e56e2c5cfd0c3762dd018021d"),
+    "msg_emoji_flags": ("emojicat_flags", "d37e15e836cf09a5a9d2ad7c8f6013955b26780f1efb582ca282d7d4f18e3bba"),
+    "msg_emoji_food": ("emojicat_food", "d34acf5196f56c4ad182ba725cedaca3271ca6f98ad4033b27e343ebfa0dc325"),
+    "msg_emoji_objects": ("emojicat_objects", "7182e679dd7e8424cc5bb642420d75e2f2d918d86ad467511df598d30ff628ca"),
+    "msg_emoji_other": ("emojicat_symbols", "bf991eea834481d2e7bba2b6e29206dbc6fc5965a6faa3d5f458e969920a300b"),
+    "msg_emoji_smiles": ("emojicat_smiles", "2bcdeab4a890538a7ea168dd3cdf2d91ffca5ecec27e7fafa8e3c45a77ec1a6b"),
+    "msg_emoji_travel": ("emojicat_places", "fbc2e8d5b079ddf5798e42b6826e04b2bae016edb6fd56a0d7f71ac26a5a8be8"),
+    "profile_leave": ("anim_profileleave", "ac38f1d1e562a5211dcf8c0162fd09877e4a9c07e8914c9455781a7463f42cc9"),
+    "profile_muting": ("anim_profilemute", "c15e2fea5ca56b6a359d7aec7538d880630795d980c1778883981f17c2d9755a"),
+    "profile_unmuting": ("anim_profileunmute", "e5988038c14dea4e67fa7a5b7a0236dd28099e73e564fba0eb4feaca01ac2dfe"),
+    "profile_voicechat": ("anim_profilevc", "bcc353228e90cf588c2f2ef8f6693973b70ec569dad9abdd898837d0ce6d306a"),
+    "smile_to_keyboard": ("input_anim_smileToKey", "0c4f8e49a99e339821d8569ee85d41d08a9399b3d6f818451250d2932f61d4b5"),
+    "smile_to_sticker": ("input_anim_smileToSticker", "01b9a8def783012767e35a117f5d1a36e178f077fbbefe83a2ad4f5c34cca150"),
+    "sticker_to_keyboard": ("input_anim_stickerToKey", "e1eb66fd2904cf1b9c3d7871938e3a9de731d2655f69bdb4a85e4639d6ffbbcd"),
+    "sticker_to_smile": ("input_anim_stickerToSmile", "8e594a19c0ab6191b3f9dddd4ace59f052f39b1d90406beffbf77622cb37d11d"),
+    "swipe_delete": ("anim_delete", "64158b35934cfedf33a6416da3c7a1bf2880a263c4a90dd416051d8741d22a8b"),
+    "swipe_mute": ("anim_mute", "5049048f13dd01d9ae10d0de827d52677074baf2ded5ffeeb8c303b88c2ee6b1"),
+    "swipe_pin": ("anim_pin", "40602cd3ab22369aaaac06a0cf8f9c00d01aa5a4a82c3c782379cdfcd0da1d76"),
+    "swipe_read": ("anim_read", "bb06b6482e23c3a41f88cea30a240eca12c4d76f6eadfe5c27bb9fec50be7429"),
+    "swipe_unmute": ("anim_unmute", "7a712cc96e6fa66decc411475516f2189fec568f61868a02182685d6c88daea0"),
+    "swipe_unpin": ("anim_unpin", "f89e339bbb87ea1070b2bb6da673ead94423f4c5375786de3bf38f45a2eed4b5"),
+    "swipe_unread": ("anim_unread", "caf129482a906a0253e32c4e984359d09488c7d47b2fa1e282a9fb84bbc9f881"),
+}
+
+
 def icon(name):
     url = f"https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/{REV}/submodules/TelegramUI/"
-    if name in INPUT:
+    if name in MOTION:
+        source, digest = MOTION[name]
+        url += f"Resources/Animations/{source}.json"
+    elif name in INPUT:
         path, digest = INPUT[name]
         url += f"Images.xcassets/Chat/Input/Text/{path}@3x.png"
     else:
@@ -42,8 +79,14 @@ def icon(name):
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
-    if sha256(data).hexdigest() != digest or (name in ICONS and not json.loads(data)["layers"]):
+    if sha256(data).hexdigest() != digest or (name not in INPUT and not json.loads(data)["layers"]):
         raise ValueError(f"Unexpected iOS asset: {name}")
+    if name in MOTION:
+        animation = json.loads(data)
+        # Several 3s exports have no keys past frame 29. Skip their static tail.
+        if name.startswith("swipe_") and animation["op"] == 180:
+            animation["op"] = 32
+            data = json.dumps(animation, separators=(",", ":")).encode()
     return data
 
 
@@ -64,6 +107,14 @@ def day_theme(source, palette, log):
         0xeeffffff: "chat_outTimeSelectedText chat_outReplyMediaMessageText chat_outReplyMediaMessageSelectedText",
     }.items():
         colors.update({"key_" + k: value for k in keys.split()})
+    colors.update({
+        "key_player_actionBarTitle": 0xff000000, "key_player_actionBarSubtitle": 0xff8e8e93,
+        "key_player_button": 0xff141416, "key_player_buttonActive": 0xff0088ff,
+        "key_player_time": 0xff8e8e93, "key_player_progress": 0xff0088ff,
+        "key_player_progressCachedBackground": 0xffc7c7cc, "key_player_progressBackground": 0xffe5e5ea,
+        "key_dialogSwipeRemove": 0xffff3b30, "key_chats_archiveBackground": 0xff8e8e93,
+        "key_chats_archivePinBackground": 0xff8e8e93,
+    })
     found = set()
 
     def replace(match):
@@ -229,8 +280,17 @@ def apply(root, palette, log):
                 raise ValueError(f"Check Telegram source version: {name}: {old[:65]}")
             source = source.replace(old, new)
         changes[path] = source
-    icons = {name: icon(name) for name in ICONS}
-    images = {name: icon(name) for name in INPUT}
+    import ios_motion
+    ios_motion.apply(main, changes)
+    from concurrent.futures import ThreadPoolExecutor
+    names = list(ICONS) + list(INPUT) + list(MOTION)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        assets = dict(zip(names, pool.map(icon, names)))
+    images = {name: assets[name] for name in INPUT}
+    icons = {name: assets[name] for name in ICONS}
+    for name, (source, _) in MOTION.items():
+        (main / f"res/raw/{name}.json").write_bytes(assets[name])
+        log(f"Telegram-iOS {REV}: {source} -> {name}.json")
     drawable = main / "res/drawable-xxhdpi"
     drawable.mkdir(exist_ok=True)
     for name, data in images.items():
