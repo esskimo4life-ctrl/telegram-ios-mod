@@ -312,7 +312,51 @@ def patch_ios_chat_list(root):
         wr(path, source)
     for name, xml in [["iosgram_search.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"24dp\" android:height=\"24dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n    <path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"1.8\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M10.5,4.5 A6,6 0,1 0,10.5 16.5 A6,6 0,1 0,10.5 4.5 M15,15 L20,20\" />\n</vector>\n"],["iosgram_compose.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"32dp\" android:height=\"32dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n    <path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"1.8\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M13,5 H6 Q4,5 4,7 V18 Q4,20 6,20 H17 Q19,20 19,18 V12 M10,14 L10.7,10.7 L18,3.4 Q19,2.4 20,3.4 L20.6,4 Q21.6,5 20.6,6 L13.3,13.3 Z\" />\n</vector>\n"],["iosgram_send.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"24dp\" android:height=\"24dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n    <path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"2\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M12,19 V5 M6.4,10.6 L12,5 L17.6,10.6\" />\n</vector>\n"],["iosgram_attach.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"24dp\" android:height=\"24dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n    <path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"2\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M8.3,13.7 L14.5,7.5 Q16,6 17.5,7.5 Q19,9 17.5,10.5 L9.2,18.8 Q6.8,21.2 4.6,19 Q2.4,16.8 4.8,14.4 L13.2,6 Q16.3,2.9 19.4,6 Q22.5,9.1 19.4,12.2 L11.4,20.2\" />\n</vector>\n"],["iosgram_disclosure.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"12dp\" android:height=\"16dp\" android:viewportWidth=\"12\" android:viewportHeight=\"16\"><path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"1.6\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M4,3 L8.5,8 L4,13\" /></vector>\n"]]:
         wr(os.path.join(base, "res", "drawable", name), xml)
+    install_ios_tab_animations(base)
     log("IOS UI: Chats header and backdrop, search and chat swipe settling, composer icons, four iOS-order glass tabs, profile action spacing, player layout and artwork motion, glass rim tuning, compact settings rows and RTL disclosure arrows")
+
+
+def install_ios_tab_animations(base):
+    """Use Telegram-iOS's published Lottie resources with Android's existing tab view."""
+    import hashlib
+    import json
+    from urllib.request import urlopen
+    from urllib.error import URLError
+    from pathlib import Path
+    import time
+
+    revision = "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
+    base_url = f"https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/{revision}/submodules/TelegramUI/Resources/Animations/"
+    expected = {
+        "Calls": ("ec61e534629296b0a919c92f9cfd6f4a8f79ac35252da2edd58de743e04faf99", 42),
+        "Chats": ("680c0d7b2ff08f05c57e0282eaeb4796acce6223f6f153abd7b8091399bbe3dd", 37),
+        "Contacts": ("5def98f48197bf77c69f0097d1b1151b4a672614c778dcf461c94bd1672e350c", 35),
+        "Settings": ("e7ed43127527806465f212e2d4a812f2f7e15a59558f883ff7ed4a19bef3b7b9", 44),
+    }
+    resources = Path(base) / "res" / "raw"
+    validated = []
+    for name, (digest, frames) in expected.items():
+        target = resources / f"tab_{name.lower()}.json"
+        if not target.is_file():
+            raise SystemExit("Android tab resource not found: " + target.name)
+        for attempt in range(3):
+            try:
+                with urlopen(base_url + f"Tab{name}.json", timeout=20) as response:
+                    content = response.read(100_001)
+                break
+            except (URLError, TimeoutError):
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
+        if len(content) > 100_000 or hashlib.sha256(content).hexdigest() != digest:
+            raise SystemExit("iOS tab animation digest mismatch: " + name)
+        animation = json.loads(content)
+        if (animation.get("w"), animation.get("h"), animation.get("fr"), animation.get("ip"), animation.get("op")) != (512, 512, 60, 0, frames) or not animation.get("layers"):
+            raise SystemExit("Unexpected iOS tab animation metadata: " + name)
+        validated.append((target, content, frames))
+    for target, content, frames in validated:
+        target.write_bytes(content)
+        log(f"IOS TAB: {target.name}, {frames} frames at 60 fps, verified upstream digest")
 
 
 def main():
