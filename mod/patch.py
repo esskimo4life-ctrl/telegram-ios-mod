@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """iOS-style patch for the Telegram Android source (DrKLO/Telegram).
 
-Every step is soft-fail: if a pattern is not found the step is reported
-and skipped, so the build still runs. The report is written to --report.
+Native UI hooks fail fast on unsupported source changes.
 """
+import ios_ui
 import argparse
 import json
 import os
@@ -73,9 +73,6 @@ IOS = {
     "key_chat_inBubbleSelected": 0xFFE5E5EA,
     "key_chat_outBubble": 0xFF007AFF,
     "key_chat_outBubbleSelected": 0xFF0A6EE0,
-    "key_chat_outBubbleGradient1": 0xFF007AFF,
-    "key_chat_outBubbleGradient2": 0xFF007AFF,
-    "key_chat_outBubbleGradient3": 0xFF007AFF,
     "key_chat_messageTextIn": 0xFF000000,
     "key_chat_messageTextOut": 0xFFFFFFFF,
     "key_chat_messageLinkIn": 0xFF007AFF,
@@ -96,26 +93,6 @@ IOS = {
     "key_switchTrackBlueThumb": 0xFFFFFFFF,
     "key_switchTrackBlueThumbChecked": 0xFFFFFFFF,
 }
-
-
-def patch_colors(root):
-    files = find(root, "Theme.java")
-    if not files:
-        log("COLORS: Theme.java not found, skipped")
-        return
-    path = files[0]
-    s = rd(path)
-    ok, miss = [], []
-    for key, val in IOS.items():
-        pat = re.compile(
-            r"(defaultColors\.put\(\s*(?:Theme\.)?" + re.escape(key) + r"\s*,\s*)0x[0-9a-fA-F]+"
-        )
-        s, n = pat.subn(lambda m: m.group(1) + "0x%08X" % val, s)
-        (ok if n else miss).append(key)
-    wr(path, s)
-    log("COLORS: patched %d of %d keys in %s" % (len(ok), len(IOS), os.path.relpath(path, root)))
-    if miss:
-        log("COLORS: not found: " + ", ".join(miss))
 
 
 def patch_buildvars(root, api_id, api_hash):
@@ -291,7 +268,12 @@ def main():
     patch_gradle(a.src, a.package, a.abis.split(","))
     patch_google_services(a.src, a.package)
     patch_app_name(a.src, a.name)
-    patch_colors(a.src)
+    try:
+        ios_ui.apply(a.src, IOS, log)
+    except Exception as error:
+        log(f"UI patch failed: {error}")
+        wr(a.report, "\n".join(REPORT) + "\n")
+        raise
     fix_missing_includes(a.src)
     scan_app_id(a.src)
     write_sdk_needs(a.src, a.sdk_out)
@@ -300,3 +282,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
