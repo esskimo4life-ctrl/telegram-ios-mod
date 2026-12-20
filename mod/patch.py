@@ -99,23 +99,46 @@ IOS = {
 
 
 def patch_colors(root):
-    files = find(root, "Theme.java")
-    if not files:
-        log("COLORS: Theme.java not found, skipped")
-        return
-    path = files[0]
-    s = rd(path)
-    ok, miss = [], []
-    for key, val in IOS.items():
-        pat = re.compile(
-            r"(defaultColors\.put\(\s*(?:Theme\.)?" + re.escape(key) + r"\s*,\s*)0x[0-9a-fA-F]+"
-        )
-        s, n = pat.subn(lambda m: m.group(1) + "0x%08X" % val, s)
-        (ok if n else miss).append(key)
-    wr(path, s)
-    log("COLORS: patched %d of %d keys in %s" % (len(ok), len(IOS), os.path.relpath(path, root)))
-    if miss:
-        log("COLORS: not found: " + ", ".join(miss))
+    # At the pinned Telegram revision the defaults live in ThemeColors.java,
+    # not the unrelated widget demo or the Theme.java facade.
+    path = os.path.join(root, "TMessagesProj", "src", "main", "java", "org", "telegram", "ui", "ActionBar", "ThemeColors.java")
+    source = rd(path)
+    palette = dict(IOS)
+    palette.update({
+        "key_glass_tabSelected": 0xFF0088FF,
+        "key_glass_tabSelectedText": 0xFF0088FF,
+        "key_glass_tabUnselected": 0xFF8E8E93,
+        "key_chat_messagePanelCursor": 0xFF0088FF,
+        "key_player_actionBarTitle": 0xFF121215,
+        "key_player_actionBarSubtitle": 0xFF8E8E93,
+        "key_player_button": 0xFF141416,
+        "key_player_buttonActive": 0xFF0088FF,
+        "key_player_time": 0xFF8E8E93,
+        "key_player_progress": 0xFF0088FF,
+        "key_player_progressBackground": 0xFFE5E5EA,
+        "key_chat_outSentCheckSelected": 0xFFFFFFFF,
+        "key_chat_outSentCheckReadSelected": 0xFFFFFFFF,
+        "key_chat_outReplyNameText": 0xFFFFFFFF,
+        "key_chat_outReplyMessageText": 0xFFFFFFFF,
+        "key_chat_outReplyLine": 0xFFFFFFFF,
+        "key_dialogSwipeRemove": 0xFFFF3B30,
+    })
+    # Optional outgoing gradients are not present in upstream defaults. Keep
+    # that choice so user-defined chat colors and wallpaper remain configurable.
+    found = set()
+    def recolor(match):
+        key = match.group(2)
+        if key not in palette:
+            return match.group(0)
+        found.add(key)
+        return match.group(1) + f"0x{palette[key]:08X};"
+    updated = re.sub(r"(defaultColors\[(key_\w+)\]\s*=\s*)[^;\n]+;", recolor, source)
+    essential = {"key_chats_name", "key_chat_outBubble", "key_chat_messageTextOut", "key_glass_tabSelected", "key_player_button"}
+    missing = essential - found
+    if missing:
+        raise SystemExit("iOS default palette no longer matches pinned Telegram: " + ", ".join(sorted(missing)))
+    wr(path, updated)
+    log(f"COLORS: applied {len(found)} iOS defaults in ThemeColors.java")
 
 
 def patch_buildvars(root, api_id, api_hash):
