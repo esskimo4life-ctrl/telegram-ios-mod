@@ -1,6 +1,8 @@
 name: build
 
 on:
+  push:
+    branches: [dot/iosgram-apk]
   workflow_dispatch:
     inputs:
       app_name:
@@ -31,6 +33,7 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/DrKLO/Telegram.git src
           cd src
+          git rev-parse HEAD
           if [ -f .gitmodules ]; then
             git submodule update --init --recursive --depth 1 || echo "submodule update failed"
           fi
@@ -39,8 +42,8 @@ jobs:
         env:
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
-          APP_NAME: ${{ inputs.app_name }}
-          APP_PACKAGE: ${{ inputs.package }}
+          APP_NAME: ${{ inputs.app_name || 'iOS Gram' }}
+          APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
           python3 mod/patch.py src \
             --api-id "$API_ID" --api-hash "$API_HASH" \
@@ -82,7 +85,7 @@ jobs:
       - name: Build debug APK
         working-directory: src
         env:
-          APP_PACKAGE: ${{ inputs.package }}
+          APP_PACKAGE: ${{ inputs.package || 'org.iosgram.app' }}
         run: |
           chmod +x gradlew
           G="./gradlew --no-daemon --console=plain --stacktrace -I ../mod/init.gradle"
