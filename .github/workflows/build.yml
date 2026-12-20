@@ -143,7 +143,34 @@ jobs:
             grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:)' out/manifest.txt
             sha256sum "$apk"
           } | tee -a patch-report.txt
-          grep -q '^launchable-activity:' out/manifest.txt
+          # aapt2 badging can omit launcher aliases; inspect the packaged manifest itself.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > out/android-manifest.xml
+          python3 - out/android-manifest.xml <<'PY' | tee -a patch-report.txt
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          ns = '{http://schemas.android.com/apk/res/android}'
+          attr = lambda node, key, default=None: node.get(ns + key, default)
+          app = root.find('application')
+          assert app is not None and attr(app, 'enabled') != 'false', 'Application disabled or missing'
+          launchers = []
+          for entry in app:
+              if entry.tag not in ('activity', 'activity-alias'):
+                  continue
+              if attr(entry, 'enabled') == 'false' or attr(entry, 'exported') != 'true':
+                  continue
+              for intent in entry.findall('intent-filter'):
+                  if (any(attr(a, 'name') == 'android.intent.action.MAIN' for a in intent.findall('action'))
+                      and any(attr(c, 'name') == 'android.intent.category.LAUNCHER' for c in intent.findall('category'))):
+                      launchers.append(attr(entry, 'name'))
+                      break
+          assert launchers, 'No enabled launcher activity or alias in packaged manifest'
+          print('LAUNCHERS:', ', '.join(launchers))
+          sdk = root.find('uses-sdk')
+          if sdk is not None:
+              print('MIN ANDROID API:', attr(sdk, 'minSdkVersion', 'not specified'))
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
