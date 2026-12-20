@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [dot/iosgram-apk]
+    branches: [dot/iosgram-ios-ui]
   workflow_dispatch:
     inputs:
       app_name:
@@ -118,7 +118,7 @@ jobs:
             echo "Expected one afat debug APK, found ${#apks[@]}"
             exit 1
           fi
-          apk=out/iOS-Gram-arm64-debug.apk
+          apk=out/iOS-Gram-iOS-UI-preview-arm64.apk
           cp "${apks[0]}" "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           actual=$("$tools/aapt2" dump packagename "$apk")
@@ -138,7 +138,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: telegram-ios-mod-apk
+          name: iosgram-ios-ui-preview-apk
           path: out/*.apk
           if-no-files-found: error
 
