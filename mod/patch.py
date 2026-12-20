@@ -268,6 +268,24 @@ def write_sdk_needs(root, out):
     log("SDK: extra packages needed: " + (", ".join(pkgs) if pkgs else "none detected"))
 
 
+def patch_ios_chat_list(root):
+    base = os.path.join(root, "TMessagesProj", "src", "main")
+    java = os.path.join(base, "java", "org", "telegram", "ui")
+    changes = [["DialogsActivity.java","                actionBar.setTitle(ssb, statusDrawable);","                if (initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect && searchString == null) {\n                    actionBar.setCenterTitleAndGlass(true);\n                    actionBar.setTitle(getString(R.string.Chats), statusDrawable);\n                } else {\n                    actionBar.setTitle(ssb, statusDrawable);\n                }"],["DialogsActivity.java","int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;","int blurAlpha = isThemeLight ? 192 : ChatActivity.ACTION_BAR_BLUR_ALPHA;"],["DialogsActivity.java","searchItem = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true, false);","searchItem = menu.addItem(0, initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect && folderId == 0 && communityId == 0\n            ? R.drawable.iosgram_search : R.drawable.outline_header_search).setIsSearchField(true, false);"],["DialogsActivity.java","floatingButton3.setImageResource(R.drawable.filled_fab_compose_32);","floatingButton3.setImageResource(R.drawable.iosgram_compose);"]]
+    pending = {}
+    for file, before, after in changes:
+        path = os.path.join(java, file)
+        source = pending[path] if path in pending else rd(path)
+        if source.count(before) != 1:
+            raise SystemExit("iOS chat-list patch no longer matches pinned Telegram: " + file)
+        pending[path] = source.replace(before, after, 1)
+    for path, source in pending.items():
+        wr(path, source)
+    for name, xml in [["iosgram_search.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"24dp\" android:height=\"24dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n    <path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"1.8\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M10.5,4.5 A6,6 0,1 0,10.5 16.5 A6,6 0,1 0,10.5 4.5 M15,15 L20,20\" />\n</vector>\n"],["iosgram_compose.xml","<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"32dp\" android:height=\"32dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n    <path android:fillColor=\"#00000000\" android:strokeColor=\"#FFFFFFFF\" android:strokeWidth=\"1.8\" android:strokeLineCap=\"round\" android:strokeLineJoin=\"round\" android:pathData=\"M13,5 H6 Q4,5 4,7 V18 Q4,20 6,20 H17 Q19,20 19,18 V12 M10,14 L10.7,10.7 L18,3.4 Q19,2.4 20,3.4 L20.6,4 Q21.6,5 20.6,6 L13.3,13.3 Z\" />\n</vector>\n"]]:
+        wr(os.path.join(base, "res", "drawable", name), xml)
+    log("IOS UI: localized Chats header, search and compose vectors, live frosted header tuned")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
@@ -292,6 +310,7 @@ def main():
     patch_google_services(a.src, a.package)
     patch_app_name(a.src, a.name)
     patch_colors(a.src)
+    patch_ios_chat_list(a.src)
     fix_missing_includes(a.src)
     scan_app_id(a.src)
     write_sdk_needs(a.src, a.sdk_out)
