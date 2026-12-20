@@ -41,7 +41,11 @@ jobs:
           git fetch --depth 1 origin 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
           git checkout --detach FETCH_HEAD
           if [ -f .gitmodules ]; then
-            git submodule update --init --recursive --depth 1 || echo "submodule update failed"
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              git submodule update --init --depth 1 --jobs 2 TMessagesProj_Modules/media TMessagesProj_Modules/jlatexmath
+            else
+              git submodule update --init --recursive --depth 1 --jobs 4 || git submodule update --init --recursive --jobs 2
+            fi
           fi
 
       - name: Apply iOS mod
@@ -74,10 +78,11 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-36" "build-tools;36.0.0"
           if [ -s sdk-packages.txt ]; then
             while read -r pkg; do
               echo "Installing $pkg"
-              "$SDKM" --install "$pkg" || true
+              "$SDKM" --install "$pkg"
             done < sdk-packages.txt
           fi
           mkdir -p ~/.gradle
