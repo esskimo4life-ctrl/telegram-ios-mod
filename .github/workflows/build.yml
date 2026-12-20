@@ -29,8 +29,11 @@ jobs:
 
       - name: Get Telegram source
         run: |
-          git clone --depth 1 https://github.com/DrKLO/Telegram.git src
+          git init src
           cd src
+          git remote add origin https://github.com/DrKLO/Telegram.git
+          git fetch --depth 1 origin 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
+          git checkout --detach FETCH_HEAD
           if [ -f .gitmodules ]; then
             git submodule update --init --recursive --depth 1 || echo "submodule update failed"
           fi
